@@ -82,6 +82,9 @@ fun AudioSyncScreen(
     val loopLedBrightness by viewModel.loopLedBrightness.collectAsState()
     val loopLedOnMs by viewModel.loopLedOnMs.collectAsState()
     val loopLedOffMs by viewModel.loopLedOffMs.collectAsState()
+    val loopAutoColorChange by viewModel.loopAutoColorChange.collectAsState()
+    val loopColorChangeMs by viewModel.loopColorChangeMs.collectAsState()
+    val loopAutoColorRainbow by viewModel.loopAutoColorRainbow.collectAsState()
 
     val loopMotorEnabled by viewModel.loopMotorEnabled.collectAsState()
     val loopMotorOnMs by viewModel.loopMotorOnMs.collectAsState()
