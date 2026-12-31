@@ -403,6 +403,63 @@ fun AudioSyncScreen(
                         }
                     }
 
+                    // --- Auto Color Change Panel ---
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Auto Color Change",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                "Automatically cycle LED colors at set time",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = loopAutoColorChange,
+                            onCheckedChange = { viewModel.setLoopAutoColorChange(it) }
+                        )
+                    }
+
+                    if (loopAutoColorChange) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = !loopAutoColorRainbow,
+                                onClick = { viewModel.setLoopAutoColorRainbow(false) },
+                                label = { Text("Preset Colors") }
+                            )
+                            FilterChip(
+                                selected = loopAutoColorRainbow,
+                                onClick = { viewModel.setLoopAutoColorRainbow(true) },
+                                label = { Text("Smooth Rainbow") }
+                            )
+                        }
+
+                        Text(
+                            "Color Change Interval: ${formatMs(loopColorChangeMs)}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Slider(
+                            value = loopColorChangeMs.toFloat(),
+                            onValueChange = { viewModel.setLoopColorChangeMs(it.roundToInt()) },
+                            valueRange = 100f..10000f
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(200, 500, 1000, 2000, 5000, 10000).forEach { ms ->
+                                FilterChip(
+                                    selected = loopColorChangeMs == ms,
+                                    onClick = { viewModel.setLoopColorChangeMs(ms) },
+                                    label = { Text(formatMs(ms)) }
+                                )
+                            }
+                        }
+                    }
+
                     HorizontalDivider()
 
                     // --- Vibration Motor Loop Section ---

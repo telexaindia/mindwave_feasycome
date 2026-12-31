@@ -103,6 +103,15 @@ class GodAuraViewModel(application: Application) : AndroidViewModel(application)
     private val _loopLedOffMs = MutableStateFlow(500)
     val loopLedOffMs: StateFlow<Int> = _loopLedOffMs.asStateFlow()
 
+    private val _loopAutoColorChange = MutableStateFlow(false)
+    val loopAutoColorChange: StateFlow<Boolean> = _loopAutoColorChange.asStateFlow()
+
+    private val _loopColorChangeMs = MutableStateFlow(1000)
+    val loopColorChangeMs: StateFlow<Int> = _loopColorChangeMs.asStateFlow()
+
+    private val _loopAutoColorRainbow = MutableStateFlow(false)
+    val loopAutoColorRainbow: StateFlow<Boolean> = _loopAutoColorRainbow.asStateFlow()
+
     private val _loopMotorEnabled = MutableStateFlow(true)
     val loopMotorEnabled: StateFlow<Boolean> = _loopMotorEnabled.asStateFlow()
 
@@ -265,6 +274,22 @@ class GodAuraViewModel(application: Application) : AndroidViewModel(application)
     fun setLoopLedOffMs(ms: Int) {
         _loopLedOffMs.value = ms.coerceIn(0, 60000)
         audioEngine.loopLedOffMs = _loopLedOffMs.value
+    }
+
+    fun setLoopAutoColorChange(enabled: Boolean) {
+        _loopAutoColorChange.value = enabled
+        audioEngine.loopAutoColorChange = enabled
+        audioEngine.applyFormatOrLoopChange()
+    }
+
+    fun setLoopColorChangeMs(ms: Int) {
+        _loopColorChangeMs.value = ms.coerceIn(100, 60000)
+        audioEngine.loopColorChangeMs = _loopColorChangeMs.value
+    }
+
+    fun setLoopAutoColorRainbow(rainbow: Boolean) {
+        _loopAutoColorRainbow.value = rainbow
+        audioEngine.loopAutoColorRainbow = rainbow
     }
 
     fun setLoopMotorEnabled(enabled: Boolean) {

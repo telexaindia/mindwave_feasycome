@@ -6,6 +6,7 @@ import android.media.MediaPlayer
 import android.media.audiofx.Visualizer
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.telexaindia.godaura.protocol.GodAuraProtocol
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -85,6 +86,9 @@ class AudioSyncEngine(
     @Volatile var loopLedBrightness: Int = 255
     @Volatile var loopLedOnMs: Int = 500
     @Volatile var loopLedOffMs: Int = 500
+    @Volatile var loopAutoColorChange: Boolean = false
+    @Volatile var loopColorChangeMs: Int = 1000
+    @Volatile var loopAutoColorRainbow: Boolean = false
 
     @Volatile var loopMotorEnabled: Boolean = true
     @Volatile var loopMotorOnMs: Int = 400
@@ -179,14 +183,42 @@ class AudioSyncEngine(
 
         if (loopLedEnabled) {
             customLedLoopJob = scope.launch(Dispatchers.IO) {
+                var presetIdx = 0
+                var rainbowHue = 0f
+                var lastColorChangeAt = System.currentTimeMillis()
+                var activeRgb = loopLedColorRgb
+
                 while (isActive && _isPlaying.value && operationFormat == AudioOperationFormat.CUSTOM_LOOP && loopLedEnabled) {
-                    val (r, g, b) = loopLedColorRgb
+                    val now = System.currentTimeMillis()
+                    if (loopAutoColorChange) {
+                        val interval = loopColorChangeMs.coerceIn(100, 60000)
+                        if (now - lastColorChangeAt >= interval) {
+                            lastColorChangeAt = now
+                            activeRgb = if (loopAutoColorRainbow) {
+                                rainbowHue = (rainbowHue + 24f) % 360f
+                                hsvToRgb(rainbowHue, 1f, 1f)
+                            } else {
+                                val p = GodAuraProtocol.presets[presetIdx % GodAuraProtocol.presets.size]
+                                presetIdx++
+                                Triple(p.r, p.g, p.b)
+                            }
+                        }
+                    } else {
+                        activeRgb = loopLedColorRgb
+                    }
+
+                    val (r, g, b) = activeRgb
                     val bright = loopLedBrightness.coerceIn(0, 255)
                     val onMs = loopLedOnMs.coerceIn(50, 60000)
                     val offMs = loopLedOffMs.coerceIn(0, 60000)
 
                     onLedUpdate(r, g, b, bright)
-                    delay(onMs.toLong())
+                    val stepDelay = if (offMs == 0 && loopAutoColorChange) {
+                        loopColorChangeMs.coerceIn(100, 60000).toLong()
+                    } else {
+                        onMs.toLong()
+                    }
+                    delay(stepDelay)
 
                     if (!isActive || !_isPlaying.value || operationFormat != AudioOperationFormat.CUSTOM_LOOP || !loopLedEnabled) {
                         break
