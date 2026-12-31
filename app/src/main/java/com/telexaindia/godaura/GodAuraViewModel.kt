@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.telexaindia.godaura.audio.AudioOperationFormat
 import com.telexaindia.godaura.audio.AudioSyncEngine
 import com.telexaindia.godaura.audio.AudioSyncMode
 import com.telexaindia.godaura.bluetooth.FeasycomBluetoothManager
@@ -29,6 +30,12 @@ class GodAuraViewModel(application: Application) : AndroidViewModel(application)
         },
         onMotorPulse = { durationMs ->
             btManager.sendCommand(GodAuraProtocol.motorOn(durationMs))
+        },
+        onLedOff = {
+            btManager.sendCommand(GodAuraProtocol.ledOff())
+        },
+        onMotorOff = {
+            btManager.sendCommand(GodAuraProtocol.motorOff())
         }
     )
 
@@ -55,7 +62,10 @@ class GodAuraViewModel(application: Application) : AndroidViewModel(application)
     private val _motorPatternActive = MutableStateFlow(false)
     val motorPatternActive: StateFlow<Boolean> = _motorPatternActive.asStateFlow()
 
-    // Audio Sync UI state
+    // Audio Sync UI state (Old Format: Audio Reactive FFT)
+    private val _operationFormat = MutableStateFlow(AudioOperationFormat.AUDIO_REACTIVE)
+    val operationFormat: StateFlow<AudioOperationFormat> = _operationFormat.asStateFlow()
+
     private val _syncLed = MutableStateFlow(true)
     val syncLed: StateFlow<Boolean> = _syncLed.asStateFlow()
 
@@ -70,6 +80,37 @@ class GodAuraViewModel(application: Application) : AndroidViewModel(application)
 
     private val _audioPulseMs = MutableStateFlow(120)
     val audioPulseMs: StateFlow<Int> = _audioPulseMs.asStateFlow()
+
+    // Audio Player Custom Loop Timer UI state (New Format)
+    private val _loopLedEnabled = MutableStateFlow(true)
+    val loopLedEnabled: StateFlow<Boolean> = _loopLedEnabled.asStateFlow()
+
+    private val _loopLedRed = MutableStateFlow(0)
+    val loopLedRed: StateFlow<Int> = _loopLedRed.asStateFlow()
+
+    private val _loopLedGreen = MutableStateFlow(168)
+    val loopLedGreen: StateFlow<Int> = _loopLedGreen.asStateFlow()
+
+    private val _loopLedBlue = MutableStateFlow(232)
+    val loopLedBlue: StateFlow<Int> = _loopLedBlue.asStateFlow()
+
+    private val _loopLedBrightness = MutableStateFlow(255)
+    val loopLedBrightness: StateFlow<Int> = _loopLedBrightness.asStateFlow()
+
+    private val _loopLedOnMs = MutableStateFlow(500)
+    val loopLedOnMs: StateFlow<Int> = _loopLedOnMs.asStateFlow()
+
+    private val _loopLedOffMs = MutableStateFlow(500)
+    val loopLedOffMs: StateFlow<Int> = _loopLedOffMs.asStateFlow()
+
+    private val _loopMotorEnabled = MutableStateFlow(true)
+    val loopMotorEnabled: StateFlow<Boolean> = _loopMotorEnabled.asStateFlow()
+
+    private val _loopMotorOnMs = MutableStateFlow(400)
+    val loopMotorOnMs: StateFlow<Int> = _loopMotorOnMs.asStateFlow()
+
+    private val _loopMotorOffMs = MutableStateFlow(600)
+    val loopMotorOffMs: StateFlow<Int> = _loopMotorOffMs.asStateFlow()
 
     private var patternJob: Job? = null
     private var lastBrightSentAt = 0L
@@ -188,6 +229,59 @@ class GodAuraViewModel(application: Application) : AndroidViewModel(application)
     fun setAudioPulseMs(ms: Int) {
         _audioPulseMs.value = ms.coerceIn(40, 500)
         audioEngine.vibrationPulseMs = _audioPulseMs.value
+    }
+
+    // --- New Format: Custom Loop Timer setters ---
+    fun setOperationFormat(format: AudioOperationFormat) {
+        _operationFormat.value = format
+        audioEngine.operationFormat = format
+        audioEngine.applyFormatOrLoopChange()
+    }
+
+    fun setLoopLedEnabled(enabled: Boolean) {
+        _loopLedEnabled.value = enabled
+        audioEngine.loopLedEnabled = enabled
+        if (!enabled) btManager.sendCommand(GodAuraProtocol.ledOff())
+        audioEngine.applyFormatOrLoopChange()
+    }
+
+    fun setLoopLedColor(r: Int, g: Int, b: Int) {
+        _loopLedRed.value = r.coerceIn(0, 255)
+        _loopLedGreen.value = g.coerceIn(0, 255)
+        _loopLedBlue.value = b.coerceIn(0, 255)
+        audioEngine.loopLedColorRgb = Triple(_loopLedRed.value, _loopLedGreen.value, _loopLedBlue.value)
+    }
+
+    fun setLoopLedBrightness(bright: Int) {
+        _loopLedBrightness.value = bright.coerceIn(0, 255)
+        audioEngine.loopLedBrightness = _loopLedBrightness.value
+    }
+
+    fun setLoopLedOnMs(ms: Int) {
+        _loopLedOnMs.value = ms.coerceIn(50, 60000)
+        audioEngine.loopLedOnMs = _loopLedOnMs.value
+    }
+
+    fun setLoopLedOffMs(ms: Int) {
+        _loopLedOffMs.value = ms.coerceIn(0, 60000)
+        audioEngine.loopLedOffMs = _loopLedOffMs.value
+    }
+
+    fun setLoopMotorEnabled(enabled: Boolean) {
+        _loopMotorEnabled.value = enabled
+        audioEngine.loopMotorEnabled = enabled
+        if (!enabled) btManager.sendCommand(GodAuraProtocol.motorOff())
+        audioEngine.applyFormatOrLoopChange()
+    }
+
+    fun setLoopMotorOnMs(ms: Int) {
+        _loopMotorOnMs.value = ms.coerceIn(50, 60000)
+        audioEngine.loopMotorOnMs = _loopMotorOnMs.value
+    }
+
+    fun setLoopMotorOffMs(ms: Int) {
+        _loopMotorOffMs.value = ms.coerceIn(0, 60000)
+        audioEngine.loopMotorOffMs = _loopMotorOffMs.value
     }
 
     override fun onCleared() {

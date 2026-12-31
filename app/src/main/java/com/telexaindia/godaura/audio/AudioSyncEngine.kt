@@ -19,6 +19,11 @@ import kotlinx.coroutines.launch
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
+enum class AudioOperationFormat(val label: String) {
+    AUDIO_REACTIVE("Audio Reactive (FFT)"),
+    CUSTOM_LOOP("Custom Loop Timer")
+}
+
 enum class AudioSyncMode(val label: String) {
     SPECTRUM_RGB("Spectrum RGB"),
     CUSTOM_PULSE("Color Pulse"),
@@ -35,13 +40,17 @@ data class AudioSpectrum(
 class AudioSyncEngine(
     private val context: Context,
     private val onLedUpdate: (r: Int, g: Int, b: Int, brightness: Int) -> Unit,
-    private val onMotorPulse: (durationMs: Int) -> Unit
+    private val onMotorPulse: (durationMs: Int) -> Unit,
+    private val onLedOff: () -> Unit = {},
+    private val onMotorOff: () -> Unit = {}
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private var mediaPlayer: MediaPlayer? = null
     private var visualizer: Visualizer? = null
     private var progressJob: Job? = null
+    private var customLedLoopJob: Job? = null
+    private var customMotorLoopJob: Job? = null
 
     private val _trackName = MutableStateFlow<String?>(null)
     val trackName: StateFlow<String?> = _trackName.asStateFlow()
@@ -58,6 +67,10 @@ class AudioSyncEngine(
     private val _spectrum = MutableStateFlow(AudioSpectrum())
     val spectrum: StateFlow<AudioSpectrum> = _spectrum.asStateFlow()
 
+    // Format selector: Old (Audio Reactive FFT) vs New (Custom Loop Timer)
+    @Volatile var operationFormat: AudioOperationFormat = AudioOperationFormat.AUDIO_REACTIVE
+
+    // --- Old Format: Audio Reactive (FFT) settings ---
     @Volatile var syncLedEnabled: Boolean = true
     @Volatile var syncVibrationEnabled: Boolean = true
     @Volatile var syncMode: AudioSyncMode = AudioSyncMode.SPECTRUM_RGB
@@ -65,6 +78,17 @@ class AudioSyncEngine(
     @Volatile var beatThreshold: Float = 0.55f
     @Volatile var vibrationPulseMs: Int = 120
     @Volatile var updateIntervalMs: Long = 120L
+
+    // --- New Format: Custom Loop Timer settings ---
+    @Volatile var loopLedEnabled: Boolean = true
+    @Volatile var loopLedColorRgb: Triple<Int, Int, Int> = Triple(0, 168, 232)
+    @Volatile var loopLedBrightness: Int = 255
+    @Volatile var loopLedOnMs: Int = 500
+    @Volatile var loopLedOffMs: Int = 500
+
+    @Volatile var loopMotorEnabled: Boolean = true
+    @Volatile var loopMotorOnMs: Int = 400
+    @Volatile var loopMotorOffMs: Int = 600
 
     private var lastLedSendTime = 0L
     private var lastMotorPulseTime = 0L
@@ -88,6 +112,7 @@ class AudioSyncEngine(
                     _positionMs.value = 0
                     _spectrum.value = AudioSpectrum()
                     stopVisualizer()
+                    stopCustomLoops(turnOffOutputs = true)
                 }
             }
             mediaPlayer = mp
@@ -105,11 +130,12 @@ class AudioSyncEngine(
             mp.pause()
             _isPlaying.value = false
             stopVisualizer()
+            stopCustomLoops(turnOffOutputs = true)
             progressJob?.cancel()
         } else {
             mp.start()
             _isPlaying.value = true
-            startVisualizer(mp.audioSessionId)
+            startSelectedFormatLoops(mp.audioSessionId)
             startProgressTracker()
         }
     }
@@ -118,6 +144,7 @@ class AudioSyncEngine(
         progressJob?.cancel()
         progressJob = null
         stopVisualizer()
+        stopCustomLoops(turnOffOutputs = true)
         mediaPlayer?.let {
             try {
                 if (it.isPlaying) it.stop()
@@ -129,6 +156,72 @@ class AudioSyncEngine(
         _isPlaying.value = false
         _positionMs.value = 0
         _spectrum.value = AudioSpectrum()
+    }
+
+    fun applyFormatOrLoopChange() {
+        val mp = mediaPlayer ?: return
+        if (mp.isPlaying) {
+            stopVisualizer()
+            stopCustomLoops(turnOffOutputs = false)
+            startSelectedFormatLoops(mp.audioSessionId)
+        }
+    }
+
+    private fun startSelectedFormatLoops(audioSessionId: Int) {
+        when (operationFormat) {
+            AudioOperationFormat.AUDIO_REACTIVE -> startVisualizer(audioSessionId)
+            AudioOperationFormat.CUSTOM_LOOP -> startCustomLoops()
+        }
+    }
+
+    private fun startCustomLoops() {
+        stopCustomLoops(turnOffOutputs = false)
+
+        if (loopLedEnabled) {
+            customLedLoopJob = scope.launch(Dispatchers.IO) {
+                while (isActive && _isPlaying.value && operationFormat == AudioOperationFormat.CUSTOM_LOOP && loopLedEnabled) {
+                    val (r, g, b) = loopLedColorRgb
+                    val bright = loopLedBrightness.coerceIn(0, 255)
+                    val onMs = loopLedOnMs.coerceIn(50, 60000)
+                    val offMs = loopLedOffMs.coerceIn(0, 60000)
+
+                    onLedUpdate(r, g, b, bright)
+                    delay(onMs.toLong())
+
+                    if (!isActive || !_isPlaying.value || operationFormat != AudioOperationFormat.CUSTOM_LOOP || !loopLedEnabled) {
+                        break
+                    }
+                    if (offMs > 0) {
+                        onLedOff()
+                        delay(offMs.toLong())
+                    }
+                }
+            }
+        }
+
+        if (loopMotorEnabled) {
+            customMotorLoopJob = scope.launch(Dispatchers.IO) {
+                while (isActive && _isPlaying.value && operationFormat == AudioOperationFormat.CUSTOM_LOOP && loopMotorEnabled) {
+                    val onMs = loopMotorOnMs.coerceIn(50, 60000)
+                    val offMs = loopMotorOffMs.coerceIn(0, 60000)
+
+                    onMotorPulse(onMs)
+                    delay((onMs + offMs).toLong())
+                }
+            }
+        }
+    }
+
+    private fun stopCustomLoops(turnOffOutputs: Boolean) {
+        val hadLoops = customLedLoopJob != null || customMotorLoopJob != null
+        customLedLoopJob?.cancel()
+        customLedLoopJob = null
+        customMotorLoopJob?.cancel()
+        customMotorLoopJob = null
+        if (turnOffOutputs && hadLoops) {
+            onLedOff()
+            onMotorOff()
+        }
     }
 
     fun seekTo(ms: Int) {
